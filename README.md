@@ -149,6 +149,7 @@ ainz ask "inspect the project and run its tests"
 ainz ask --image screenshot.png "explain this interface"
 ainz ask --json "summarize this workspace"   # machine-readable event stream
 ainz rpc                                # persistent JSON-RPC process
+ainz acp                                # Agent Client Protocol for editors
 
 ainz sessions
 ainz sessions --search "certificate error"

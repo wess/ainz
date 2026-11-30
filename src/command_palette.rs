@@ -211,6 +211,12 @@ pub fn builtins() -> Vec<SlashCommand> {
       "Configure or switch providers",
       "config",
     ),
+    (
+      "copy",
+      "/copy [N]",
+      "Copy the last reply, or the Nth link or code block from its copy row",
+      "session",
+    ),
     ("quit", "/quit", "Save and exit Ainz", "session"),
     (
       "remember",

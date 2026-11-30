@@ -293,6 +293,10 @@ pub struct UiConfig {
   /// Draw in the terminal's own scroll instead of taking the whole screen, so finished
   /// transcript stays in the scrollback the terminal already keeps.
   pub inline: bool,
+  /// Take mouse clicks in the full-screen chat so the copy chips under a reply can be clicked.
+  /// A plain drag then belongs to Ainz, not the terminal; most terminals select with shift or
+  /// option held instead.
+  pub mouse: bool,
 }
 
 impl Default for UiConfig {
@@ -309,6 +313,7 @@ impl Default for UiConfig {
       vim: false,
       bell: true,
       inline: false,
+      mouse: false,
     }
   }
 }

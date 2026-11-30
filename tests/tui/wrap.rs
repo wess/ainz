@@ -114,6 +114,14 @@ fn finishing_a_stream_leaves_code_borderless() {
   );
   let entry = &state.primary.entries[0];
   assert!(entry.stream.is_none());
-  assert_eq!(text(entry), streaming);
+  // the body is drawn the same; a finished reply adds only its copy row
+  let finished = text(entry);
+  assert!(finished.starts_with(&streaming), "{finished}");
+  assert!(
+    finished[streaming.len()..]
+      .trim_start()
+      .starts_with("copy ⧉ 1")
+  );
+  assert!(!finished.contains(['┌', '│', '└', '`']));
   assert!(state.busy());
 }

@@ -36,6 +36,7 @@ enum Row {
   Header,
   Vim,
   Inline,
+  Mouse,
   Bell,
   Background,
   Notifications,
@@ -44,7 +45,7 @@ enum Row {
   Binding(Action),
 }
 
-const ROWS: [Row; 22] = [
+const ROWS: [Row; 23] = [
   Row::Provider,
   Row::Wire,
   Row::Reasoning,
@@ -62,6 +63,7 @@ const ROWS: [Row; 22] = [
   Row::Header,
   Row::Vim,
   Row::Inline,
+  Row::Mouse,
   Row::Bell,
   Row::Background,
   Row::Notifications,
@@ -95,6 +97,7 @@ impl Row {
       Self::Bell => "Bell when done",
       Self::Vim => "Vim keys",
       Self::Inline => "Draw inline",
+      Self::Mouse => "Clickable copy",
     }
   }
 
@@ -167,6 +170,7 @@ impl Row {
       Self::Bell => on_off(config.ui.bell),
       Self::Vim => on_off(config.ui.vim),
       Self::Inline => on_off(config.ui.inline),
+      Self::Mouse => on_off(config.ui.mouse),
     }
   }
 
@@ -283,6 +287,14 @@ impl Row {
          scrollback your terminal already keeps. Takes effect at the next launch."
           .into(),
       ),
+      Self::Mouse => (
+        "Click the copy row under a reply".into(),
+        "on lets a click on a reply's copy chip put that link or block on the clipboard. Ainz \
+         then takes mouse clicks, so a plain drag no longer selects text; hold shift (option \
+         in iTerm) to select. off leaves the mouse to the terminal; /copy N and cmd+click on a \
+         link chip still work. Takes effect at the next launch."
+          .into(),
+      ),
       Self::Header => (
         "Splash artwork".into(),
         format!(
@@ -365,6 +377,7 @@ impl Row {
       Self::Bell => config.ui.bell = !config.ui.bell,
       Self::Vim => config.ui.vim = !config.ui.vim,
       Self::Inline => config.ui.inline = !config.ui.inline,
+      Self::Mouse => config.ui.mouse = !config.ui.mouse,
       Self::Header => {
         let mut choices = vec!["random".to_string(), "builtin".to_string()];
         choices.extend(headers.iter().cloned());

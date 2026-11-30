@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use ainz::{Config, PermissionMode, Session};
 
+mod acp;
 mod app;
 mod command;
 mod live;
@@ -164,6 +165,11 @@ enum Command {
     json: bool,
   },
   Rpc {
+    #[arg(long)]
+    no_save: bool,
+  },
+  /// Serve the Agent Client Protocol on stdio, for editors and other harnesses
+  Acp {
     #[arg(long)]
     no_save: bool,
   },
@@ -430,6 +436,10 @@ async fn run() -> Result<()> {
     }
     Some(Command::Usage { json }) => command::usage(&workspace, json).await,
     Some(Command::Mcp { command, json }) => command::mcp(command, json).await,
+    Some(Command::Acp { no_save }) => {
+      config.validate()?;
+      acp::run(config, no_save).await
+    }
     Some(Command::Rpc { no_save }) => {
       config.validate()?;
       rpc_cli::run(workspace, config, no_save).await

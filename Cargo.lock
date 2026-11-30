@@ -22,7 +22,7 @@ dependencies = [
 
 [[package]]
 name = "ainz"
-version = "0.18.2"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "async-trait",

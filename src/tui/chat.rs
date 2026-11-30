@@ -46,7 +46,10 @@ use crate::app::{expand_prompt, make_agent_with};
 
 mod activity;
 mod attach;
+mod clipboard;
+mod copy;
 mod goal;
+mod hyperlink;
 mod lua;
 mod mcp;
 mod themes;
@@ -54,7 +57,7 @@ mod title;
 mod transcript;
 
 use activity::RunStatus;
-use transcript::entry_lines;
+use transcript::{copy_footer, entry_lines};
 
 type RunOutput = (Agent<RuntimeProvider>, Session, Result<String>);
 type RunTask = JoinHandle<RunOutput>;
@@ -397,6 +400,10 @@ struct ChatState {
   splash_cache: RefCell<Option<(usize, usize, Vec<Line<'static>>)>>,
   // where the prompt and its menu were drawn, learned while drawing them
   prompt_area: Cell<Rect>,
+  // the copy chips on screen this frame, in terminal cells, for a click or a hyperlink
+  chips: RefCell<Vec<(Rect, copy::Target)>>,
+  // what was copied last and when, so its chip can say so for a moment
+  copied: Option<(String, Instant)>,
   // the first wrapped row of the prompt on screen, once it holds more than fits
   prompt_first: Cell<usize>,
   palette_area: Cell<Rect>,
@@ -455,6 +462,8 @@ impl Default for ChatState {
       art_area: Cell::new(None),
       splash_cache: RefCell::new(None),
       prompt_area: Cell::new(Rect::ZERO),
+      chips: RefCell::new(Vec::new()),
+      copied: None,
       prompt_first: Cell::new(0),
       palette_area: Cell::new(Rect::ZERO),
       expanded: false,
@@ -510,6 +519,15 @@ impl ChatState {
       Some(rest) if !rest.is_empty() => rest.to_string(),
       _ => subject.to_string(),
     }
+  }
+
+  /// What was copied, while its chip is still showing the tick.
+  fn just_copied(&self) -> Option<&str> {
+    self
+      .copied
+      .as_ref()
+      .filter(|(_, at)| at.elapsed() < COPIED)
+      .map(|(text, _)| text.as_str())
   }
 
   fn busy(&self) -> bool {
@@ -654,7 +672,7 @@ pub(crate) async fn run_chat(
     },
     false => (enter_terminal()?, false),
   };
-  if !inline {
+  if !inline && !config.ui.mouse {
     release_mouse(&mut terminal)?;
   }
   let result = run_chat_inner(
@@ -681,6 +699,9 @@ const FRAME: Duration = Duration::from_millis(20);
 
 /// How often a running turn is redrawn when nothing else happens: its clock counts seconds.
 const CLOCK: Duration = Duration::from_secs(1);
+
+/// How long a copy chip shows its tick.
+const COPIED: Duration = Duration::from_secs(2);
 
 /// The most queued events applied before the loop looks at the keyboard and the screen again.
 const EVENT_BATCH: usize = 256;
@@ -1056,12 +1077,18 @@ async fn run_chat_inner(
       if lua::script().is_some() {
         lua::describe(lua::view(&state, config));
       }
+      let mut links = Vec::new();
       let drawn = flush_scrollback(terminal, &mut state).and_then(|()| {
         terminal.draw(|frame| {
           state.art_area.set(None);
+          state.chips.borrow_mut().clear();
           render(frame, &state, config, current_id, &workspace, &commands);
           state.theme.apply(frame.buffer_mut(), state.art_area.get());
+          if !state.inline {
+            links = hyperlink::capture(frame.buffer_mut(), &state.chips.borrow());
+          }
         })?;
+        hyperlink::paint(terminal.backend_mut(), &links)?;
         Ok(())
       });
       // a terminal that will not take a frame is gone; the conversation is not, and the caller
@@ -1090,7 +1117,7 @@ async fn run_chat_inner(
         .max(Duration::from_millis(1)),
       false => Duration::from_secs(3600),
     };
-    let ticking = state.busy() && state.approval.is_none();
+    let ticking = (state.busy() && state.approval.is_none()) || state.just_copied().is_some();
     // what a script sends goes when the prompt is free: not over an approval, not into a
     // subagent's transcript
     let submit = match state.approval.is_none() && state.active.is_none() {
@@ -1349,12 +1376,27 @@ async fn run_chat_inner(
         match mouse.kind {
           MouseEventKind::ScrollUp => state.scroll_back(3),
           MouseEventKind::ScrollDown => state.scroll_forward(3),
-          // a click lands either in the prompt, where it moves the cursor, or on a suggestion
+          // a click lands on a copy chip, in the prompt, where it moves the cursor, or on a
+          // suggestion
           MouseEventKind::Down(_) => {
             let palette = state.palette_area.get();
             let prompt = state.prompt_area.get();
+            let chip = state
+              .chips
+              .borrow()
+              .iter()
+              .find(|(area, _)| contains(*area, mouse.column, mouse.row))
+              .map(|(_, target)| target.clone());
+            if let Some(target) = chip {
+              match clipboard::write(&target.text) {
+                Ok(()) => state.copied = Some((target.text, Instant::now())),
+                Err(error) => state
+                  .primary
+                  .entries
+                  .push(Entry::new(EntryKind::Error, format!("copy: {error}"))),
+              }
             // the row under the pointer, past the menu's own border line
-            if let Some(row) = mouse
+            } else if let Some(row) = mouse
               .row
               .checked_sub(palette.y + 1)
               .filter(|_| contains(palette, mouse.column, mouse.row))
@@ -2389,6 +2431,28 @@ fn command(
       Ok(CommandResult::Handled)
     }
     "/agents" => Ok(CommandResult::ShowAgents),
+    input if input == "/copy" || input.starts_with("/copy ") => {
+      let reply = state
+        .active_view()
+        .entries
+        .iter()
+        .rev()
+        .find(|entry| matches!(entry.kind, EntryKind::Assistant) && entry.stream.is_none());
+      let said = match reply {
+        None => Err("nothing to copy yet".to_string()),
+        Some(reply) => copy::pick(&reply.text, &input[5..]),
+      }
+      .and_then(|(what, text)| clipboard::write(&text).map(|()| (what, text)));
+      let (kind, note) = match said {
+        Ok((what, text)) => {
+          state.copied = Some((text, Instant::now()));
+          (EntryKind::System, format!("copied {what}"))
+        }
+        Err(error) => (EntryKind::Error, format!("copy: {error}")),
+      };
+      state.primary.entries.push(Entry::new(kind, note));
+      Ok(CommandResult::Handled)
+    }
     "/vim" => Ok(CommandResult::SetVim(!config.ui.vim)),
     "/permissions rules" | "/rules" => {
       let listing = match (config.rules.allow.is_empty(), config.rules.deny.is_empty()) {
@@ -3283,6 +3347,7 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &ChatState) {
   // only the entries the buffer can actually show are laid out; the rest let go of their rows
   // and keep only the height, so what a long session holds does not grow with it
   let mut shown: Vec<Line<'static>> = Vec::with_capacity(height);
+  let mut chips = Vec::new();
   let mut passed = 0;
   for (entry, rows) in entries.iter().zip(&heights) {
     let visible = passed < skip + height && passed + rows > skip;
@@ -3292,7 +3357,27 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &ChatState) {
       continue;
     }
     let lines = entry.lines(state.expanded, width);
-    for line in lines.iter().skip(skip.saturating_sub(passed)) {
+    let hidden = skip.saturating_sub(passed);
+    let (footer, found) = copy_footer(entry, width);
+    let top = lines.len() - footer.len();
+    for chip in found {
+      let row = top + chip.row;
+      let Some(on_screen) = row.checked_sub(hidden).map(|row| row + shown.len()) else {
+        continue;
+      };
+      if on_screen < height {
+        chips.push((
+          Rect::new(
+            inner.x + chip.start as u16,
+            inner.y + on_screen as u16,
+            (chip.end - chip.start) as u16,
+            1,
+          ),
+          chip.target,
+        ));
+      }
+    }
+    for line in lines.iter().skip(hidden) {
       if shown.len() == height {
         break;
       }
@@ -3301,6 +3386,16 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &ChatState) {
     passed += rows;
   }
   frame.render_widget(Paragraph::new(shown), inner);
+  if let Some(copied) = state.just_copied() {
+    for (area, target) in &chips {
+      if target.text == copied {
+        frame.buffer_mut()[(area.x, area.y)]
+          .set_symbol("✓")
+          .set_fg(ACTIVE);
+      }
+    }
+  }
+  *state.chips.borrow_mut() = chips;
 }
 
 /// Where a reader is in the buffer: following the newest output, or holding the row at the top

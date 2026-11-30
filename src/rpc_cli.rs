@@ -12,25 +12,25 @@ use ainz::{Config, EventSink, Session, SessionStore, deny_all, protocol::Image, 
 
 use super::app::make_agent_parts;
 
-const PARSE_ERROR: i64 = -32700;
+pub(crate) const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
-const NO_SUCH_METHOD: i64 = -32601;
-const INVALID_PARAMS: i64 = -32602;
-const RUN_FAILED: i64 = -32000;
+pub(crate) const NO_SUCH_METHOD: i64 = -32601;
+pub(crate) const INVALID_PARAMS: i64 = -32602;
+pub(crate) const RUN_FAILED: i64 = -32000;
 const NO_RUN: i64 = -32001;
 const CONTROL_CLOSED: i64 = -32002;
-const RUN_ACTIVE: i64 = -32003;
+pub(crate) const RUN_ACTIVE: i64 = -32003;
 
 // a request is a line, and a line has to end somewhere: past this the rest of it is thrown
 // away rather than held, and the request is answered as unparseable
 const MAX_LINE: usize = 16 * 1024 * 1024;
 
 #[derive(Debug)]
-struct Request {
+pub(crate) struct Request {
   // absent is a notification, which JSON-RPC answers by not answering; null is still an id
-  id: Option<Value>,
-  method: String,
-  params: Value,
+  pub(crate) id: Option<Value>,
+  pub(crate) method: String,
+  pub(crate) params: Value,
 }
 
 pub async fn run(workspace: PathBuf, config: Config, no_save: bool) -> Result<()> {
@@ -229,7 +229,7 @@ fn handle_active(line: Option<&[u8]>, controller: &ainz::RunController, out: &Ou
 
 // bytes rather than text, so a line that is not UTF-8 is a parse error to answer rather than
 // the end of the input
-fn parse(line: &[u8]) -> Result<Request, Value> {
+pub(crate) fn parse(line: &[u8]) -> Result<Request, Value> {
   let value: Value = serde_json::from_slice(line)
     .map_err(|error| failure(Value::Null, PARSE_ERROR, &format!("parse error: {error}")))?;
   let id = value.get("id").cloned();
@@ -247,20 +247,20 @@ fn parse(line: &[u8]) -> Result<Request, Value> {
   })
 }
 
-fn failure(id: Value, code: i64, message: &str) -> Value {
+pub(crate) fn failure(id: Value, code: i64, message: &str) -> Value {
   json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
 // stdin read a line at a time into a buffer that outlives each call, so a read dropped by
 // select! mid-line loses nothing and the next call carries on where it stopped
-struct Input<R> {
+pub(crate) struct Input<R> {
   reader: BufReader<R>,
   buffer: Vec<u8>,
   skipping: bool,
 }
 
 impl<R: tokio::io::AsyncRead + Unpin> Input<R> {
-  fn new(reader: R) -> Self {
+  pub(crate) fn new(reader: R) -> Self {
     Self {
       reader: BufReader::new(reader),
       buffer: Vec::new(),
@@ -269,7 +269,7 @@ impl<R: tokio::io::AsyncRead + Unpin> Input<R> {
   }
 
   // None at the end of input; Some(None) for a line too long to keep
-  async fn next(&mut self) -> Result<Option<Option<Vec<u8>>>> {
+  pub(crate) async fn next(&mut self) -> Result<Option<Option<Vec<u8>>>> {
     loop {
       if self.skipping {
         if !skip_line(&mut self.reader).await? {
@@ -326,31 +326,31 @@ async fn skip_line<R: AsyncBufRead + Unpin>(reader: &mut R) -> Result<bool> {
 // inside a run can never land in the middle of a reply. None closes it: the event sink holds a
 // sender too, so waiting for every sender to drop is no way to finish
 #[derive(Clone)]
-struct Out(mpsc::UnboundedSender<Option<String>>);
+pub(crate) struct Out(mpsc::UnboundedSender<Option<String>>);
 
 impl Out {
-  fn send(&self, value: &Value) {
+  pub(crate) fn send(&self, value: &Value) {
     drop(self.0.send(Some(value.to_string())));
   }
 
-  fn reply(&self, id: Option<Value>, result: Value) {
+  pub(crate) fn reply(&self, id: Option<Value>, result: Value) {
     if let Some(id) = id {
       self.send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
     }
   }
 
-  fn fail(&self, id: Option<Value>, code: i64, message: &str) {
+  pub(crate) fn fail(&self, id: Option<Value>, code: i64, message: &str) {
     if let Some(id) = id {
       self.send(&failure(id, code, message));
     }
   }
 
-  fn close(&self) {
+  pub(crate) fn close(&self) {
     drop(self.0.send(None));
   }
 }
 
-fn writer() -> (Out, JoinHandle<()>) {
+pub(crate) fn writer() -> (Out, JoinHandle<()>) {
   let (sender, mut queue) = mpsc::unbounded_channel::<Option<String>>();
   let task = tokio::spawn(async move {
     let mut stdout = BufWriter::new(tokio::io::stdout());

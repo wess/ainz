@@ -35,6 +35,7 @@ To switch across provider profiles or configure Economy, Balanced, or Quality ro
 | [Synapse](synapse.md) | Shared memory, guidance, skills, and agent mesh |
 | [Embedding](embedding.md) | Host the Rust core without the terminal interface |
 | [JSON-RPC](rpc.md) | Control a persistent Ainz process |
+| [ACP](acp.md) | Drive Ainz from an editor over the Agent Client Protocol |
 | [Architecture](architecture.md) | Runtime ownership and component boundaries |
 | [Quality](quality.md) | Measured baselines, checks, and remaining reliability work |
 | [Release](release.md) | Versioning, packages, and the site publishing path |

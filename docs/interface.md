@@ -77,6 +77,31 @@ adds a newline. `/vim` enables modal editing.
 the last prompt and returns it for editing. Drag across transcript text to use your terminal's
 normal selection and copy commands.
 
+### Copy links and code
+
+A drag across a wrapped link picks up the row breaks, the hanging indent, and the buffer's
+border. So a finished reply that holds links or fenced code ends with a copy row, one numbered
+chip for each:
+
+```text
+15:48 <Ainz> 1. Slow requests by route
+             https://console.cloud.google.com/logs/query;query=resource.type%3D…
+             copy ⧉ 1 console.cloud.google.com/logs/query;query…  ⧉ 2 code: resource.type=…
+```
+
+`/copy N` puts the Nth link or block from the latest reply on the clipboard, whole and
+unwrapped; `/copy` alone copies the entire reply. In the full-screen buffer a link chip is also a
+terminal hyperlink, so `Cmd+click` opens it and the terminal's own "Copy Link" copies it.
+
+Turn on **Clickable copy** in `/settings` (`mouse = true` under `[ui]`) to copy any chip with a
+click; the chip shows a tick for a moment. Ainz then takes the mouse, so a plain drag no longer
+selects text: hold `Shift` (`Option` in iTerm2) while dragging. The setting applies at the next
+launch.
+
+Copies go to the terminal through OSC 52, which reaches your own clipboard over ssh, and
+locally to `pbcopy`, `wl-copy`, `xclip`, or `xsel` as well. Over ssh in iTerm2, turn on
+"Applications in terminal may access clipboard" for OSC 52 to land.
+
 ### Images
 
 `Ctrl+V` attaches the image on the clipboard, such as a screenshot. `Cmd+V` pastes text only,

@@ -62,7 +62,24 @@ fn said_lines(entry: &Entry, width: usize) -> Vec<Line<'static>> {
       .collect();
     termweave::wrap(body, &options)
   };
-  document.ratatui().lines
+  let mut lines = document.ratatui().lines;
+  lines.extend(copy_footer(entry, width).0);
+  lines
+}
+
+/// The copy row under a finished reply, and where its chips sit counting from the row's top.
+pub(super) fn copy_footer(entry: &Entry, width: usize) -> (Vec<Line<'static>>, Vec<copy::Chip>) {
+  if !matches!(entry.kind, EntryKind::Assistant) || entry.stream.is_some() || entry.tool.is_some() {
+    return (Vec::new(), Vec::new());
+  }
+  let targets = copy::targets(&entry.text);
+  copy::footer(&targets, prefix_width(entry, width), width)
+}
+
+/// How far a message's own text sits from the buffer's edge: the clock and the nick.
+fn prefix_width(entry: &Entry, width: usize) -> usize {
+  let time = if width >= 32 { entry.at.len() + 2 } else { 1 };
+  time + 7
 }
 
 /// A tool call, drawn as the command line it is: a mark for how it went, what ran, what it ran
